@@ -2,12 +2,14 @@
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from PIL import Image, ImageDraw
 
+import device
 import device_io as io
 from device_report import assess, report
 
@@ -71,7 +73,8 @@ class HardwareTests(unittest.TestCase):
 
     def test_full_card_round_trip(self):
         self.simulate()
-        self.assertEqual(report(self.meta, self.dest)["status"], "observed")
+        with patch("builtins.print"):
+            self.assertEqual(report(self.meta, self.dest)["status"], "observed")
         self.assertIn("&lt;test&gt;", (self.dest / "index.html").read_text())
         self.assertFalse((self.sd / "switch/wine/wine-nx-runtime.nro").exists())
         with self.assertRaises(FileExistsError):
@@ -139,3 +142,29 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(assess(self.meta, self.dest)["status"], "review")
         after.unlink()
         self.assertEqual(assess(self.meta, self.dest)["status"], "review")
+
+    def test_cycle_and_opt_in_review(self):
+        self.simulate()
+        evidence = self.tmp / "read-abcdef001122"
+        self.dest.rename(evidence)
+        argv = ["device.py", "cycle", "cave", "--ftp", "192.168.1.50:5000"]
+        with (patch.object(sys, "argv", argv), patch("builtins.print"),
+              patch.object(device, "prepare", return_value=TOKEN),
+              patch.object(io, "load_run", return_value=(self.tmp, self.meta)),
+              patch.object(io, "transfer", return_value=True), patch.object(device, "launch"),
+              patch.object(device.time, "sleep"), patch.object(shutil, "which", return_value="codex.exe"),
+              patch.object(device.secrets, "token_hex", return_value="abcdef001122"),
+              patch.object(subprocess, "run") as run):
+            self.assertEqual(device.main(), 0)
+            self.assertEqual([call.args[0][2:] for call in run.call_args_list],
+                             [["doctor"], ["compare"], ["build", "lab"]])
+            argv.append("--codex")
+            self.assertEqual(device.main(), 0)
+            cmd = run.call_args.args[0]
+            self.assertEqual(cmd.count("-i"), 2)
+            self.assertIn("read-only", cmd)
+            self.assertIn("--no-subagents", cmd)
+            (evidence / "after.jpg").unlink()
+            run.reset_mock()
+            self.assertEqual(device.main(), 1)
+            self.assertEqual(run.call_count, 3)  # no Codex call without both images
