@@ -3840,6 +3840,22 @@ static int return_to_launcher( void )
      * by the runtime started again, whether or not the launcher would be. */
 #ifdef WINE_NX_DEVICE_LAB
     log_line( "[LAB] closed id=%s lent=%d", lab.id, still_lent );
+    if (!still_lent && envHasNextLoad())
+    {
+        char relay[128];
+        snprintf( relay, sizeof(relay), "sdmc:/switch/autorun-deploy-%s.nro", lab.id );
+        if (lab.setup && !wine_nx_program_exit_code && !access( COMPONENTS_DONE, F_OK ) &&
+            R_SUCCEEDED( envSetNextLoad( own_nro, own_nro ) ))
+        {
+            log_step( "setup finished; starting the requested lab run" );
+            return 0;
+        }
+        if (!access( relay, R_OK ) && R_SUCCEEDED( envSetNextLoad( relay, relay ) ))
+        {
+            log_step( "closing this program; returning to the lab collector" );
+            return 0;
+        }
+    }
 #else
     if (!still_lent && (runtime_reopen_launcher || !access( WINE_NX_RUNTIME_ROOT "/run-next.txt", F_OK )) &&
         envHasNextLoad() && own_nro[0] && R_SUCCEEDED( envSetNextLoad( own_nro, own_nro ) ))
@@ -4189,7 +4205,8 @@ int main( int argc, char **argv )
     const char *blocked = NULL;
     if (!log_flusher_running) blocked = "log-thread";
     else if (!access( RUN_NEXT, F_OK )) blocked = "pending-queue";
-    else if (access( COMPONENTS_DONE, F_OK )) blocked = "setup";
+    else if (lab.setup && !access( COMPONENTS_DONE, F_OK )) blocked = "already-setup";
+    else if (!lab.setup && access( COMPONENTS_DONE, F_OK )) blocked = "setup";
     else if (appletGetAppletType() != AppletType_Application) blocked = "application-mode-required";
     else if (runtime_target_machine( lab.target, &target_machine )) blocked = "invalid-game";
     else if (target_machine == IMAGE_FILE_MACHINE_AMD64 && runtime_address_space_bits() != 39)
@@ -4307,6 +4324,7 @@ int main( int argc, char **argv )
     game_fixes_install_profiles( RUNTIME_DIR );
 #ifdef WINE_NX_DEVICE_LAB
     forwarded_game = 0;
+    runtime_components_run = lab.setup;
     resumed_program = 1;
     snprintf( target, sizeof(target), "%s", lab.target );
 #else
@@ -4638,8 +4656,11 @@ int main( int argc, char **argv )
     log_line( "[TARGET] %s", target );
 #ifdef WINE_NX_DEVICE_LAB
     if (strcmp( target, lab.target )) return return_to_launcher();
-    lab.start = armGetSystemTick();
-    __atomic_store_n( &lab.running, 1, __ATOMIC_RELEASE );
+    if (!lab.setup)
+    {
+        lab.start = armGetSystemTick();
+        __atomic_store_n( &lab.running, 1, __ATOMIC_RELEASE );
+    }
 #endif
 
     status = runtime_target_machine( target, &target_machine );

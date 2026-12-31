@@ -22,6 +22,11 @@ case "${1:-all}" in
         ;;
     device)
         shift
+        if [ "${1:-}" = probe ]; then
+            bash build-probe.sh
+            py.exe -3 probe.py "${2:?Specify Switch IPv4 address}"
+            exit
+        fi
         python3 device.py "$@"
         ;;
     build)

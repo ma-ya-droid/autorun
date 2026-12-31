@@ -59,6 +59,11 @@ int main( void )
     lab.phase = 0;
     assert( lab_advance( 120000, 0, 1, 0 ) == LAB_TIMEOUT );
     assert( lab_advance( 22000, 3, 0, 0 ) == LAB_UNFOCUSED );
+    assert( !rename( DIR "/request.txt", DIR "/setup-request.txt" ) );
+    log = lab_claim( NRO );
+    assert( log && lab.setup && !strcmp( lab.target, WINE_DRIVE_C "/windows/autorun-setup.exe" ) );
+    fclose( log );
+    assert( !lab_claim( NRO ) );
     puts( "Lab ticket and timeline tests passed" );
     return 0;
 }

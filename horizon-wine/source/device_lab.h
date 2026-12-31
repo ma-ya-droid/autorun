@@ -25,7 +25,7 @@ static struct
 {
     char id[LAB_ID_LEN + 1], dir[96], target[256];
     const struct lab_case *game;
-    int running, pressed, sampled;
+    int running, pressed, sampled, setup;
     unsigned int phase;
     uint64_t start, due;
 } lab;
@@ -44,9 +44,11 @@ static FILE *lab_claim( const char *nro )
     if (strspn( id, "0123456789abcdef" ) != LAB_ID_LEN || strcmp( id + LAB_ID_LEN, LAB_SUFFIX )) return NULL;
     snprintf( lab.id, sizeof(lab.id), "%.*s", LAB_ID_LEN, id );
     snprintf( lab.dir, sizeof(lab.dir), LAB_PREFIX "%s", lab.id );
-    snprintf( path, sizeof(path), "%s/runtime.log", lab.dir );
-    snprintf( ticket, sizeof(ticket), "%s/request.txt", lab.dir );
-    snprintf( used, sizeof(used), "%s/claimed.txt", lab.dir );
+    snprintf( ticket, sizeof(ticket), "%s/setup-request.txt", lab.dir );
+    lab.setup = !access( ticket, F_OK );
+    snprintf( path, sizeof(path), "%s/%s.log", lab.dir, lab.setup ? "setup" : "runtime" );
+    if (!lab.setup) snprintf( ticket, sizeof(ticket), "%s/request.txt", lab.dir );
+    snprintf( used, sizeof(used), "%s/%sclaimed.txt", lab.dir, lab.setup ? "setup-" : "" );
     if (!access( path, F_OK ) || !access( used, F_OK ) || !(file = fopen( ticket, "rb" ))) return NULL;
     length = fread( line, 1, sizeof(line), file );
     fclose( file );
@@ -56,7 +58,8 @@ static FILE *lab_claim( const char *nro )
         if (n <= 0 || (size_t)n != length || memcmp( line, expected, length )) continue;
         if (rename( ticket, used )) return NULL;
         lab.game = &lab_cases[i];
-        snprintf( lab.target, sizeof(lab.target), WINE_DRIVE_C "/autorun-lab-%s/%s", lab.id, lab.game->exe );
+        if (lab.setup) snprintf( lab.target, sizeof(lab.target), WINE_DRIVE_C "/windows/autorun-setup.exe" );
+        else snprintf( lab.target, sizeof(lab.target), WINE_DRIVE_C "/autorun-lab-%s/%s", lab.id, lab.game->exe );
         return fopen( path, "wb" );
     }
     return NULL;

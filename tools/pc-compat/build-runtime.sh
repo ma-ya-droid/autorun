@@ -59,6 +59,9 @@ with open(sys.argv[1],"rb") as f:
         raise SystemExit("Invalid NRO header")
 PY
 cp "$src/wine-nx-runtime.nro" "$out/"
+if [ "$WINE_NX_DEVICE_LAB" = OFF ]; then
+    cp "$src/wine-nx-amd64-box64-fex-mesa-dxvk-vkd3d.zip" "$out/normal.zip"
+fi
 printf '%s\n' "$commit" > "$out/revision.txt"
 (cd "$out" && sha256sum wine-nx-runtime.nro | tee SHA256SUMS)
 echo "$out/wine-nx-runtime.nro"
