@@ -12,6 +12,7 @@ fi
 "$py" usb_lab.py header
 docker run --rm --network none --pull=never \
     -v "$PWD/usb_lab.c:/src/usb_lab.c:ro" -v "$PWD/usb_switch.h:/src/usb_switch.h:ro" \
+    -v "$PWD/usb_install.h:/src/usb_install.h:ro" \
     -v "$dest:/out" "$(cat ../../horizon-wine/switch-dev.txt)" sh -ec '
     cd /tmp
     nx="$DEVKITPRO/libnx"

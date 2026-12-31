@@ -39,6 +39,42 @@ def send_nro(host, path, data, args=()):
             print(f"NetLoader received {name.decode()} ({len(data)} bytes)", flush=True)
 
 
+def install_usb(host):
+    if endpoint(host)[0] != host:
+        raise ValueError("Specify an IPv4 address without a port")
+    folder = OUT.parent / "usb"
+    data = (folder / "autorun-usb.nro").read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    key = (folder / "pair.key").read_bytes()
+    if (digest != (folder / "SHA256SUMS").read_text().split()[0] or len(key) != 32
+            or key not in data or b"install-" not in data):
+        raise ValueError("Rebuild the paired receiver with pc.cmd build usb")
+    token = secrets.token_hex(8)
+    send_nro(host, f"autorun-usb-{token}.nro", data, ["install-" + token + digest])
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(.5)
+        sock.connect((host, 28772))
+        end = time.monotonic() + 25
+        while time.monotonic() < end:
+            try:
+                sock.send(token.encode())
+                msg = sock.recv(128)
+            except (TimeoutError, ConnectionResetError, ConnectionRefusedError):
+                time.sleep(.2)
+                continue
+            if not msg.startswith((token+" ").encode()):
+                continue
+            sock.send(("ok-" + token).encode())
+            status = msg[17:].decode("ascii")
+            record = dict(id=token, status=status, sha256=digest)
+            (folder / f"install-{token}.json").write_text(json.dumps(record))
+            if status not in ("installed", "already verified"):
+                raise ValueError(status)
+            print("SD readback:", status, digest, flush=True)
+            return
+    raise TimeoutError("SD reply missing. Check usb-status before retrying.")
+
+
 def probe(host):
     if endpoint(host)[0] != host:
         raise ValueError("Specify an IPv4 address without a port")
@@ -75,6 +111,9 @@ def probe(host):
 
 if __name__ == "__main__":
     try:
-        probe(sys.argv[1])
+        if sys.argv[1] == "usb-install":
+            install_usb(sys.argv[2])
+        else:
+            probe(sys.argv[1])
     except (ValueError, OSError, IndexError) as exc:
         sys.exit(f"Probe: {exc}")

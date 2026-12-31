@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw
 
 import device
 import device_io as io
+import probe
 import usb_lab as lab
 from device_report import assess
 from test_device import EVENTS, TOKEN as EVENT_TOKEN
@@ -131,6 +132,27 @@ class UsbTests(unittest.TestCase):
             link.send("IDLE")
             link.expect("IDLE")
         self.assertFalse((self.sd/self.app).exists())
+
+    def test_netloader_install_once(self):
+        folder = self.root / "usb"
+        folder.mkdir()
+        image = FAKE_NRO + b"install-" + self.secret
+        digest = hashlib.sha256(image).hexdigest()
+        (folder/"autorun-usb.nro").write_bytes(image)
+        (folder/"pair.key").write_bytes(self.secret)
+        (folder/"SHA256SUMS").write_text(digest + "  autorun-usb.nro\n")
+        host = "192.168.1.50"
+        with patch.object(probe, "OUT", self.root/"probe"), patch.object(probe.secrets, "token_hex", return_value=TOKEN), \
+             patch.object(probe, "send_nro") as send, patch.object(probe.socket, "socket") as socket:
+            sock = socket.return_value.__enter__.return_value
+            sock.recv.side_effect = [b"wrong-id installed", (TOKEN + " installed").encode()]
+            probe.install_usb(host)
+            send.assert_called_once_with(host, f"autorun-usb-{TOKEN}.nro", image, ["install-"+TOKEN+digest])
+            sock.send.assert_called_with(("ok-"+TOKEN).encode())
+            (folder/"pair.key").write_bytes(bytes(32))
+            with self.assertRaises(ValueError):
+                probe.install_usb(host)
+            send.assert_called_once()
 
     def test_duplicate_run_and_wrong_build(self):
         self.launch()

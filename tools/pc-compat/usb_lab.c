@@ -286,6 +286,17 @@ static int session(void) {
     return reject("invalid command");
 }
 
-int main(void) {
+#ifdef __SWITCH__
+#include "usb_install.h"
+#endif
+
+int main(int argc, char **argv) {
+#ifdef __SWITCH__
+    if (argc == 2 && !strncmp(argv[1], "install-", 8) && !install_receiver(argv[1]+8))
+        return 1;
+#else
+    (void)argc;
+    (void)argv;
+#endif
     return serve(session);
 }

@@ -179,6 +179,8 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("list", help="Show the most recent package and hardware result per game")
     commands.add_parser("usb-status", help="Check the paired USB receiver without starting a game")
+    install = commands.add_parser("usb-install", help="Install the paired USB receiver once via NetLoader")
+    install.add_argument("host", help="NetLoader IPv4 address on a trusted LAN")
     for action in ("prepare", "deploy", "collect", "run", "cycle", "recover", "analyze"):
         sub = commands.add_parser(action)
         if action in ("prepare", "run", "cycle"):
@@ -203,6 +205,9 @@ def main():
         if action in ("run", "cycle", "collect", "recover", "analyze"):
             sub.add_argument("--codex", action="store_true", help="Send both captures to Codex CLI for review")
     args = parser.parse_args()
+    if args.action == "usb-install":
+        subprocess.run(["py.exe", "-3", "-u", "probe.py", "usb-install", args.host], check=True)
+        return 0
     if args.action == "usb-status":
         usb_client("probe")
         return 0

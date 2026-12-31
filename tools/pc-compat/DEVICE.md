@@ -15,8 +15,15 @@
    .\tools\pc-compat\pc.cmd build usb
    ```
 
-2. `tools/pc-compat/out/usb/autorun-usb.nro` だけを SD の `/switch/autorun-usb.nro` に配置します。既存ファイルがあれば上書きせず、同じビルドか確認します。PC に残す `out/usb/pair.key`、生成した `pair.h` と受信 NRO は同じペアリング情報を含むので、配布やコミットはしません。通常の検証版の更新ごとに受信アプリを入れ直す必要はありません。
-3. hbmenu をアプリケーションモードで開き、**Autorun USB Lab** を一度起動します。データ通信対応ケーブルで PC と Switch Lite を直接つなぎ、待機画面で次を実行します。NetLoader、常駐モジュール、WSL への USB 転送は使いません。
+2. **初回だけ**、信頼できる LAN で hbmenu をアプリケーションモードで開き、Y で NetLoader を起動します。表示された IPv4 アドレスに置き換えて次を実行します。NetLoader の転送は平文です。受信 NRO にはペアリング情報が含まれます。共有ネットワークでは、代わりに `tools/pc-compat/out/usb/autorun-usb.nro` を SD の `/switch/autorun-usb.nro` へ手動で新規配置してください。
+
+   ```powershell
+   .\tools\pc-compat\pc.cmd device usb-install 192.168.1.50
+   ```
+
+   本体はランダムな一時名で受け取り、SHA-256 を照合してから最終名に変更し、もう一度読み戻します。異なる既存ファイルがある場合は上書きしません。中断した場合や既存ファイルがある場合には一時ファイルが残ることがあります。配置確認が届かなければ、再転送の前に本体の画面と `usb-status` を確認してください。`out/usb/pair.key`、`pair.h`、受信 NRO は配布やコミットをしません。
+
+3. 初回転送の成功後は自動で USB 待機に入ります。次回以降や SD に手動配置した場合は、hbmenu のアプリケーションモードで **Autorun USB Lab** を起動します。データ通信対応ケーブルで PC と Switch Lite を直接つなぎ、待機画面で次を実行します。検証版を更新するたびに NetLoader を開き直す必要はありません。常駐モジュールと WSL への USB 転送は使いません。
 
    ```powershell
    .\tools\pc-compat\pc.cmd device usb-status
