@@ -74,7 +74,7 @@ def common():
     write_bundle(BUNDLE / "common", files)
 
 
-def session(token, host, fresh):
+def session(token, host, fresh, retry_setup=False, box64=False):
     base, meta = load_run(token)
     app, data = locations(token)
     if endpoint(host)[0] != host:
@@ -92,7 +92,9 @@ def session(token, host, fresh):
         else:
             raise ValueError(rel)
         files.append((name, base / "sd" / rel, digest))
-    if fresh:
+    if box64:
+        files.append(("box64.txt", b"1\n", None))
+    if fresh or retry_setup:
         ticket = base / "sd" / app / "request.txt"
         files.append(("setup-request.txt", ticket, sha(ticket)))
     entries = json.loads((BUNDLE / "common.json").read_text()) if fresh else []
@@ -102,6 +104,7 @@ def session(token, host, fresh):
     seen = set()
     with (dest / "manifest.h").open("w", encoding="ascii") as h:
         h.write(f'#define RUN_ID "{token}"\n#define PC_IP "{host}"\n#define FRESH {int(fresh)}\n')
+        h.write(f'#define RETRY_SETUP {int(retry_setup)}\n')
         h.write(f'#define BYTES_REQUIRED {sum(e[1] for e in entries)}ULL\n')
         h.write("static const struct entry entries[] = {\n")
         for rel, size, packed, digest in entries:
@@ -120,6 +123,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--common", action="store_true")
     parser.add_argument("--fresh", action="store_true")
+    parser.add_argument("--retry-setup", action="store_true")
+    parser.add_argument("--box64", action="store_true")
     parser.add_argument("--session")
     parser.add_argument("--pc")
     args = parser.parse_args()
@@ -127,4 +132,4 @@ if __name__ == "__main__":
     if args.common:
         common()
     if args.session:
-        session(args.session, args.pc, args.fresh)
+        session(args.session, args.pc, args.fresh, args.retry_setup, args.box64)

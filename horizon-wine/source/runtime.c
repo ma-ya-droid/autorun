@@ -4635,6 +4635,13 @@ int main( int argc, char **argv )
             wine_nx_lazy_file_views = 1;
     }
 
+#ifdef WINE_NX_DEVICE_LAB
+    {
+        char cpu_override[128];
+        snprintf( cpu_override, sizeof(cpu_override), "%s/box64.txt", lab.dir );
+        if (read_bool_file( cpu_override )) runtime_fex = 0;
+    }
+#endif
     horizon_server_profile_enabled = runtime_profile;
 #ifndef WINE_NX_DEVICE_LAB
     open_game_log( target );
@@ -4755,7 +4762,11 @@ int main( int argc, char **argv )
     if (status || !runtime_describe_image( module, view_size, &entry ))
     {
         log_line( "[FAIL] map target status=%08x", status );
+#ifdef WINE_NX_DEVICE_LAB
+        return return_to_launcher();
+#else
         park_forever();
+#endif
     }
     main_module = module;
     virtual_alloc_first_teb();

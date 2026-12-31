@@ -132,6 +132,10 @@ def direct_run(args):
         if io.endpoint(host)[0] != host:
             raise ValueError("No local LAN address")
         flags = ["--common", "--fresh"] if args.first_install else []
+        if args.retry_setup:
+            flags.append("--retry-setup")
+        if args.box64:
+            flags.append("--box64")
         subprocess.run(["python3", "make_bundle.py", "--session", token, "--pc", host, *flags], check=True)
         subprocess.run(["bash", "build-transfer.sh", token], check=True)
     before = set(base.glob("read-*"))
@@ -161,7 +165,10 @@ def main():
             if action in ("run", "cycle", "recover"):
                 dest.add_argument("--direct", help="NetLoader only, specify the console IPv4 address")
             if action in ("run", "cycle"):
-                sub.add_argument("--first-install", action="store_true", help="Install to an absent switch/wine only")
+                setup = sub.add_mutually_exclusive_group()
+                setup.add_argument("--first-install", action="store_true", help="Install to an absent switch/wine only")
+                setup.add_argument("--retry-setup", action="store_true", help="Run the unfinished initial setup")
+                sub.add_argument("--box64", action="store_true", help="Use Box64 for this run only")
         if action in ("run", "cycle", "collect", "recover", "analyze"):
             sub.add_argument("--codex", action="store_true", help="Send both captures to Codex CLI for review")
     args = parser.parse_args()
@@ -194,8 +201,8 @@ def main():
     if getattr(args, "direct", None):
         if io.endpoint(args.direct)[0] != args.direct:
             parser.error("Specify a single LAN IPv4 without a port")
-    elif getattr(args, "first_install", False):
-        parser.error("--first-install requires --direct")
+    elif any(getattr(args, flag, False) for flag in ("first_install", "retry_setup", "box64")):
+        parser.error("Setup and CPU overrides require --direct")
     elif args.ftp:
         io.endpoint(args.ftp)
     if args.action == "cycle":

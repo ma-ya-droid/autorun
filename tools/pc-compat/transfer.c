@@ -117,7 +117,10 @@ static int stage(int fd) {
         return note(fd, "ERROR insufficient SD space or SD unavailable");
     if (access(FINAL, F_OK) == 0 || errno != ENOENT)
         return note(fd, "ERROR destination exists or unavailable; no overwrite");
-    if (!FRESH && access(WINE "/registry/components-2.done", F_OK))
+    if (RETRY_SETUP && (!access(WINE "/registry/components-2.done", F_OK) ||
+                        access(WINE "/drive_c/windows/autorun-setup.exe", R_OK)))
+        return note(fd, "ERROR setup already complete or missing setup tool");
+    if (!FRESH && !RETRY_SETUP && access(WINE "/registry/components-2.done", F_OK))
         return note(fd, "ERROR complete the initial setup first");
     if (mkdir(DIR, 0777)) return note(fd, "ERROR run directory already exists or cannot be created");
     note(fd, "READY");
