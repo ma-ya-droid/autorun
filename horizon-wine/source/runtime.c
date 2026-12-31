@@ -3843,7 +3843,7 @@ static int return_to_launcher( void )
     if (!still_lent && envHasNextLoad())
     {
         char relay[128];
-        snprintf( relay, sizeof(relay), "sdmc:/switch/autorun-deploy-%s.nro", lab.id );
+        lab_return_path( relay, sizeof(relay) );
         if (lab.setup && !wine_nx_program_exit_code && !access( COMPONENTS_DONE, F_OK ) &&
             R_SUCCEEDED( envSetNextLoad( own_nro, own_nro ) ))
         {

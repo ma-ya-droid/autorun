@@ -6,6 +6,7 @@
 #define LAB_PREFIX "sdmc:/switch/autorun-lab-"
 #define LAB_SUFFIX "/autorun-lab.nro"
 #define LAB_ID_LEN 16
+#define LAB_USB_RECEIVER "sdmc:/switch/autorun-usb.nro"
 
 struct lab_case
 {
@@ -29,6 +30,18 @@ static struct
     unsigned int phase;
     uint64_t start, due;
 } lab;
+
+/* The SD ticket can select only our fixed USB receiver or the per-run
+ * NetLoader relay. Never accept a return path from the guest. */
+static void lab_return_path( char *path, size_t size )
+{
+    char marker[128];
+    snprintf( marker, sizeof(marker), "%s/usb.txt", lab.dir );
+    if (!lab.setup && !access( marker, F_OK ))
+        snprintf( path, size, "%s", LAB_USB_RECEIVER );
+    else
+        snprintf( path, size, "sdmc:/switch/autorun-deploy-%s.nro", lab.id );
+}
 
 /* Require the exact directory, file name, token and a single-use ticket.
  * A duplicate launch must not truncate even an incomplete set of results. */

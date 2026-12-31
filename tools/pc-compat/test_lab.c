@@ -23,6 +23,7 @@ static void request( const char *line )
 int main( void )
 {
     FILE *log;
+    char relay[128];
     assert( !mkdir( "sdmc:", 0700 ) );
     assert( !mkdir( "sdmc:/switch", 0700 ) );
     assert( !mkdir( DIR, 0700 ) );
@@ -39,6 +40,12 @@ int main( void )
     assert( !lab_claim( DIR "/other.nro" ) );
     log = lab_claim( NRO );
     assert( log && !strcmp( lab.target, WINE_DRIVE_C "/autorun-lab-" TOKEN "/Doukutsu.exe" ) );
+    lab_return_path( relay, sizeof(relay) );
+    assert( !strcmp( relay, "sdmc:/switch/autorun-deploy-" TOKEN ".nro" ) );
+    FILE *marker = fopen( DIR "/usb.txt", "wb" );
+    assert( marker && !fclose( marker ) );
+    lab_return_path( relay, sizeof(relay) );
+    assert( !strcmp( relay, LAB_USB_RECEIVER ) );
     fputs( "original", log );
     fclose( log );
     request( "v1 " TOKEN " mines\n" );
@@ -62,6 +69,8 @@ int main( void )
     assert( !rename( DIR "/request.txt", DIR "/setup-request.txt" ) );
     log = lab_claim( NRO );
     assert( log && lab.setup && !strcmp( lab.target, WINE_DRIVE_C "/windows/autorun-setup.exe" ) );
+    lab_return_path( relay, sizeof(relay) );
+    assert( !strcmp( relay, "sdmc:/switch/autorun-deploy-" TOKEN ".nro" ) );
     fclose( log );
     assert( !lab_claim( NRO ) );
     puts( "Lab ticket and timeline tests passed" );
