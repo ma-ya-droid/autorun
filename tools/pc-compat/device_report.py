@@ -42,6 +42,18 @@ def assess(meta, dest):
                   failures=[s[:400] for s in failures[:6]], events=[s[:200] for s in lab[:16]],
                   status="incomplete", issues=[], captures=[])
     issues = result["issues"]
+    metrics = re.findall(r"^\[PROGRESS\] (\d+)s .*?\bframes=(\d+) heap_used_mb=(\d+) heap_free_mb=(\d+)",
+                         log, re.M)
+    result["progress"] = [dict(seconds=int(t), frames=int(n), heap_used_mb=int(used), heap_free_mb=int(free))
+                          for t, n, used, free in metrics[-30:]]
+    setup = dest / "setup.log"
+    if setup.exists():
+        init = setup.read_text(encoding="utf-8", errors="replace")
+        result["setup_ok"] = (f"[LAB] begin id={token} game={game}" in init and
+                              "[SETUP] Windows components set up (version 2, exit code 0x0)" in init and
+                              "[FAIL]" not in init)
+        if not result["setup_ok"]:
+            issues.append("初期設定の正常終了を確認できません")
     if not lab or not build:
         return result
     if (len(build) != 1 or build[0][0] != f"sdmc:/{app}/{NRO}" or
@@ -73,6 +85,9 @@ def assess(meta, dest):
     frames = [int(m[1]) for m in (before, after)]
     elapsed = [int(m[2]) for m in (before, after)]
     result.update(frames=frames, elapsed_ms=elapsed)
+    if elapsed[1] > elapsed[0] and frames[1] >= frames[0]:
+        result["frame_counter_delta_per_second"] = round(
+            1000 * (frames[1] - frames[0]) / (elapsed[1] - elapsed[0]), 2)
     if not (0 < frames[0] < frames[1] and 0 < elapsed[0] <= elapsed[1] - 4000 < 120000):
         issues.append("継続した描画を確認できません")
     pictures = []
@@ -105,6 +120,7 @@ def report(meta, dest):
     pictures = "".join(f'<figure><img src="{name}.jpg"><figcaption>{label}</figcaption></figure>'
                        for name, label in [("before", "入力前"), ("after", "入力後")]
                        if name in result["captures"])
+    setup_link = '<a href="setup.log">初期設定ログ</a>　' if (dest / "setup.log").is_file() else ""
     html = f"""<!doctype html><html lang="ja"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Autorun 実機検証</title>
 <style>body{{max-width:1080px;margin:3em auto;padding:0 1em;font:16px/1.6 system-ui;color:#162d38}}
@@ -112,7 +128,8 @@ section{{display:flex;gap:1em;flex-wrap:wrap}}figure{{flex:1 1 320px;margin:0}}i
 pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef4f4;padding:1em}}</style>
 <h1>実機検証　{escape(meta['name'])}</h1><h2>{LABELS[status]}</h2>
 <p>画面の差にはアニメーションも含まれます。ゲーム内の操作成功、音声、安定性は別途確認してください。</p>
-<section>{pictures}</section><p><a href="runtime.log">実行ログ</a>　<a href="results.json">JSON</a></p>
+<section>{pictures}</section><p>{setup_link}<a href="runtime.log">実行ログ</a>　<a href="results.json">JSON</a></p>
+<p>描画回数は複数の内部カウンターの合計です。実際の表示 FPS は別途計測が必要です。</p>
 <pre>{escape(raw)}</pre></html>"""
     (dest / "index.html").write_text(html, encoding="utf-8")
     print(status, LABELS[status], dest / "index.html")

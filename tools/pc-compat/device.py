@@ -113,22 +113,56 @@ def review(dest, result):
                     "-i", images[0], "-i", images[1], "--", prompt], check=True, timeout=180)
 
 
+def finish(meta, dest, codex):
+    result = report(meta, dest)
+    if codex and result["captures"] == ["before", "after"]:
+        review(dest, result)
+    elif codex:
+        print("Codex review skipped: two valid captures are required.", file=sys.stderr)
+    return 0 if result["status"] == "observed" else 1
+
+
+def direct_run(args):
+    mode = "recover" if args.action == "recover" else "send"
+    token = args.id if mode == "recover" else prepare(args.game)
+    base, meta = io.load_run(token)
+    if mode == "send":
+        host = subprocess.check_output(["py.exe", "-3", "direct.py", "address", token, args.direct],
+                                       text=True).strip()
+        if io.endpoint(host)[0] != host:
+            raise ValueError("No local LAN address")
+        flags = ["--common", "--fresh"] if args.first_install else []
+        subprocess.run(["python3", "make_bundle.py", "--session", token, "--pc", host, *flags], check=True)
+        subprocess.run(["bash", "build-transfer.sh", token], check=True)
+    before = set(base.glob("read-*"))
+    subprocess.run(["py.exe", "-3", "-u", "direct.py", mode, token, args.direct], check=True)
+    arrived = set(base.glob("read-*")) - before
+    if len(arrived) != 1:
+        raise ValueError("Expected one new result")
+    return finish(meta, arrived.pop(), args.codex)
+
+
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("list", help="Show the most recent package and hardware result per game")
-    for action in ("prepare", "deploy", "collect", "run", "cycle"):
+    for action in ("prepare", "deploy", "collect", "run", "cycle", "recover", "analyze"):
         sub = commands.add_parser(action)
         if action in ("prepare", "run", "cycle"):
             sub.add_argument("game", choices=io.GAMES)
         else:
             sub.add_argument("id")
-        if action != "prepare":
+        if action not in ("prepare", "analyze"):
             dest = sub.add_mutually_exclusive_group(required=True)
-            if action not in ("run", "cycle"):
+            if action in ("deploy", "collect"):
                 dest.add_argument("--sd", help="SD drive letter or mounted card root")
-            dest.add_argument("--ftp", help="Explicit LAN IPv4[:port], default 5000")
-        if action in ("run", "cycle", "collect"):
+            if action != "recover":
+                dest.add_argument("--ftp", help="Explicit LAN IPv4[:port], default 5000")
+            if action in ("run", "cycle", "recover"):
+                dest.add_argument("--direct", help="NetLoader only, specify the console IPv4 address")
+            if action in ("run", "cycle"):
+                sub.add_argument("--first-install", action="store_true", help="Install to an absent switch/wine only")
+        if action in ("run", "cycle", "collect", "recover", "analyze"):
             sub.add_argument("--codex", action="store_true", help="Send both captures to Codex CLI for review")
     args = parser.parse_args()
     if args.action == "list":
@@ -151,12 +185,25 @@ def main():
     if args.action == "prepare":
         prepare(args.game)
         return 0
-    if args.ftp:
+    if args.action == "analyze":
+        base, meta = io.load_run(args.id)
+        latest = max(base.glob("read-*/runtime.log"), key=lambda p: p.stat().st_mtime_ns, default=None)
+        if not latest:
+            raise ValueError("No hardware log available")
+        return finish(meta, latest.parent, args.codex)
+    if getattr(args, "direct", None):
+        if io.endpoint(args.direct)[0] != args.direct:
+            parser.error("Specify a single LAN IPv4 without a port")
+    elif getattr(args, "first_install", False):
+        parser.error("--first-install requires --direct")
+    elif args.ftp:
         io.endpoint(args.ftp)
     if args.action == "cycle":
         for stage in (["doctor"], ["compare"], ["build", "lab"]):
             subprocess.run(["bash", "./pc.sh", *stage], check=True)
         args.action = "run"
+    if getattr(args, "direct", None):
+        return direct_run(args)
     if args.action == "run":
         args.sd = None
         token = prepare(args.game)
@@ -182,12 +229,7 @@ def main():
             print(f"No complete result in time. Retrying collection once. Run ID: {token}", flush=True)
     name = "read-" + secrets.token_hex(6)
     dispatch(args, "collect", token, name)
-    result = report(meta, base / name)
-    if args.codex and result["captures"] == ["before", "after"]:
-        review(base / name, result)
-    elif args.codex:
-        print("Codex review skipped: two valid captures are required.", file=sys.stderr)
-    return 0 if result["status"] == "observed" else 1
+    return finish(meta, base / name, args.codex)
 
 
 if __name__ == "__main__":

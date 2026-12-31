@@ -2,14 +2,40 @@
 
 この PC の `test/pc-compatibility` ブランチ用です。以下はリポジトリのルートで実行します。まずは 32 ビットの洞窟物語を使います。
 
-## 実機側の準備
+## NetLoader だけで実行する方法
+
+この PC ではこちらを優先します。Switch の hbmenu をアプリケーションモードで開き、Y で NetLoader を待機させます。ここで表示された IPv4 アドレスを使います。コマンド例の IP は説明用です。1 回の転送ごとに待機画面を開き直します。
+
+```powershell
+.\tools\pc-compat\pc.cmd device probe 192.168.1.50
+```
+
+診断用 NRO でアプリケーションモード、アドレス空間、初期設定、主要ファイルの有無と画面取得を調べます。診断画面の画像は送信しません。結果は `out/probe/<ID>.json` に残ります。初回導入前は runtime、setup、manifest が 0 でも正常です。
+
+通常版と検証版のビルドがなければ、先に `pc.cmd build` と `pc.cmd build lab` を実行します。通常版のビルドは DLL 以外の配布ファイルを `out/build/normal.zip` に保存します。DLL はビルド用コピーの固定バージョンを使います。
+
+```powershell
+# 初回導入が必要な場合だけ使用。既存の switch/wine があれば停止
+.\tools\pc-compat\pc.cmd device run cave --direct 192.168.1.50 --first-install
+
+# 導入済みの実機で再テスト
+.\tools\pc-compat\pc.cmd device run cave --direct 192.168.1.50
+```
+
+- 事前に信頼できる同じ LAN に接続します。Windows 側で接続するため、WSL の仮想 IP を本体へ伝える必要はありません。NetLoader へ TCP 28280 で接続し、次に診断は UDP 28772、転送・回収は TCP 28772 を使用します。通信は平文です。外部にポートを公開しないでください。FTP、sys-botbase、キャプチャーボードは不要です。
+- 初回は約 1.1 GB のファイルと作業用の空きが必要です。専用フォルダーに新規作成し、実機で展開前に決めた SHA-256 と書き戻した内容を照合します。すべて確認してから `switch/wine` を作成します。通常版 NRO、Windows DLL、フォント、NLS、テストゲームが含まれます。初回の Windows コンポーネント設定が正常終了したら、次にゲームを実行します。ブート設定と常駐モジュールは変更しません。
+- 2 回目以降はゲームを新規フォルダーに配置します。ゲーム終了後にログと画像を回収します。強制終了などで回収できなかった場合は、hbmenu の NetLoader を再度待機させて `pc.cmd device recover <ID> --direct 192.168.1.50` を実行します。回収済みのログは `pc.cmd device analyze <ID>` で再判定できます。これらのコマンドには任意で `--codex` を付けられます。
+- `device cycle cave --direct 192.168.1.50` は PC の検査、回帰テスト、検証版の再ビルドも実施します。初回以外は `--first-install` を付けません。
+- SD に今回の診断用 `switch/autorun-check-<ID>.nro`、転送用 `switch/autorun-deploy-<ID>.nro`、必要時の回収用 `switch/autorun-read-<ID>.nro` も残ります。過去の結果の回収には PC の `out/device/<ID>/transfer/` と SD の該当実行フォルダーが必要です。転送途中に接続が切れた場合は新しい ID の再テストを使います。
+
+## FTP または SD カード経由で転送する場合の準備
 
 - いつもの Autorun がゲームを起動できる検証用の SD カードを使用します。対応する Windows DLL と初期セットアップ完了の印 `switch/wine/registry/components-2.done` が必要です。印を手作業で作らないでください。起動待ちの `switch/wine/run-next.txt` があれば、先に通常版で完了させます。
 - アプリケーションモードで検証版の NRO を起動できる必要があります。アルバムのアプレットモードではテストを中止します。Mines と The Question は 39 ビットのアドレス空間も必要です。環境が合わなければ記録して停止します。
 - この手順でブート設定、常駐ソフト、通常版 NRO は更新しません。テスト用のゲームは別フォルダーに置きます。Autorun の設定、レジストリ、ユーザーフォルダーは通常版と共通で、ゲームが書き込む可能性があります。大切なデータはバックアップしてください。
 - LAN の一括実行には、同一の信頼できる LAN 上で、SD ルートを操作できる FTP サーバーがバックグラウンドで動作し、かつ hbmenu の NetLoader が接続待ちである必要があります。FTP は暗号化されません。匿名接続だけを使い、外部公開はしないでください。FTP アプリと hbmenu を切り替えて使う場合は分割手順を使います。
 
-## Codex に一括で依頼する
+## FTP を使って Codex に一括で依頼する
 
 実機の接続方法、IP アドレスと FTP ポート、対象のゲームを伝えます。次の例の IP は説明用です。実機の値に置き換えてください。
 

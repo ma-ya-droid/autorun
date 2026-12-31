@@ -1,6 +1,8 @@
 """All console evidence here is synthetic and lives in temporary directories."""
 from pathlib import Path
+from io import BytesIO
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -11,6 +13,8 @@ from PIL import Image, ImageDraw
 
 import device
 import device_io as io
+import direct
+import make_bundle
 from device_report import assess, report
 
 TOKEN = "abcdef0123456789"
@@ -89,6 +93,39 @@ class HardwareTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 io.endpoint(bad)
         self.assertEqual(io.endpoint("192.168.1.2"), ("192.168.1.2", 5000))
+
+    def test_direct_bundle_validation(self):
+        for name in ("../escape", "app/../x", "/outside", "app\\file", "sdmc:/x", 'a"b', "a\nb", "a//b"):
+            with self.assertRaises(ValueError):
+                make_bundle.validate(name)
+        with self.assertRaises(ValueError):
+            make_bundle.encode(("app/file", b"changed", "a" * 64))
+
+    def test_direct_collection(self):
+        self.simulate()
+        def block(data):
+            return struct.pack("<I", len(data)) + data
+        claim = (self.app / "claimed.txt").read_bytes()
+        payload = b"".join(block(data) for data in (
+            b"", EVENTS.encode(), (self.dest / "before.jpg").read_bytes(),
+            (self.dest / "after.jpg").read_bytes(), claim)) + b"DONE\n"
+        with patch("builtins.print"):
+            name = direct.read_results(BytesIO(payload), self.base, self.meta)
+            self.assertEqual(assess(self.meta, self.base / name)["status"], "observed")
+            with self.assertRaises(ValueError):
+                direct.read_results(BytesIO(payload.replace(claim, b"x" * len(claim))), self.base, self.meta)
+            with self.assertRaises(ValueError):
+                direct.read_results(BytesIO(struct.pack("<I", 1 << 30)), self.base, self.meta)
+
+    def test_progress_and_setup(self):
+        self.simulate()
+        data = EVENTS + "[PROGRESS] 10s reads=1 frames=11 heap_used_mb=65 heap_free_mb=2334\n"
+        (self.dest / "runtime.log").write_text(data)
+        (self.dest / "setup.log").write_text("[FAIL] no setup\n")
+        observed = assess(self.meta, self.dest)
+        self.assertEqual(observed["progress"][0]["heap_used_mb"], 65)
+        self.assertEqual(observed["status"], "review")
+        self.assertFalse(observed["setup_ok"])
 
     def test_wrong_card(self):
         (self.sd / "switch/wine/run-next.txt").touch()

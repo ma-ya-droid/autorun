@@ -29,6 +29,9 @@ case "${1:-all}" in
         fi
         python3 device.py "$@"
         ;;
+    novel)
+        bash novel.sh
+        ;;
     build)
         shift
         bash build-runtime.sh "$@"
