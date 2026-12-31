@@ -169,7 +169,10 @@ static int collect(int fd) {
         fclose(file);
     }
     note(fd, "DONE");
-    return 1;
+    /* Keep the socket service alive until the PC has drained the last JPEG.
+     * An immediate socketExit can discard bytes still queued by send(). */
+    char receipt[2];
+    return exact(fd, receipt, sizeof(receipt), 0) && !memcmp(receipt, "OK", 2);
 }
 
 int main(int argc, char **argv) {

@@ -1,3 +1,17 @@
+# Local game configuration and all run data, including staged games and screenshots.
 /out/
 /games.local.json
-/__pycache__/
+
+# Python test artifacts, including caches in subdirectories.
+__pycache__/
+*.py[co]
+.pytest_cache/
+/.coverage
+/.coverage.*
+
+# Files produced by standalone builds in this directory.
+/*.o
+/*.elf
+/*.nacp
+/*.nro
+/*.log

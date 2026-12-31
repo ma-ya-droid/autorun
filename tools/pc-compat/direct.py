@@ -73,7 +73,12 @@ def session(host, token, command):
             tcp.sendall(token.encode())
             line = stream.readline(512).strip()
             if line == b"RESULT":
-                return read_results(stream, base, meta)
+                result = read_results(stream, base, meta)
+                try:
+                    tcp.sendall(b"OK")
+                except OSError:
+                    pass  # earlier collectors closed immediately after DONE
+                return result
             if line != b"READY" or launch or command != "send":
                 raise OSError(f"Unexpected device response: {line!r}")
             print("Device ready. Sending", info["total"], "bytes", flush=True)
