@@ -17,8 +17,12 @@ case "${1:-all}" in
         test -f ../../horizon-wine/vendor/box64/LICENSE
         test -r ../../horizon-dlls/switch/wine/horizon-dlls/manifest.json
         test -r ../../game-fixes/switch/wine/game-fixes/index.json
-        python3 -m unittest -v test_runner
+        python3 -m unittest -v test_runner test_device
         python3 run.py scan
+        ;;
+    device)
+        shift
+        python3 device.py "$@"
         ;;
     build)
         shift

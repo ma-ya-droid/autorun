@@ -3668,6 +3668,9 @@ static int return_to_launcher( void )
 {
     int i, still_lent = 0;
 
+#ifdef WINE_NX_DEVICE_LAB
+    __atomic_store_n( &lab.running, 0, __ATOMIC_RELEASE );
+#endif
     /* Only reached with the program's threads already gone. Both of these wait
      * for the thread they end: a thread of the runtime's own has no quit point
      * to stop at, and while it runs it holds the heap pages of its stack. */
@@ -4050,7 +4053,9 @@ static void lab_tick( void )
                           wine_nx_compositor_frames_fast() +
                           (&wine_nx_vk_presents ? __atomic_load_n( &wine_nx_vk_presents, __ATOMIC_RELAXED ) : 0);
     uint64_t ms = armTicksToNs( armGetSystemTick() - lab.start ) / 1000000;
-    int focused = appletGetFocusState() == AppletFocusState_InFocus;
+    /* libnx refreshes the cached focus state when it handles applet messages.
+     * The normal launcher loop is absent from a dedicated lab run. */
+    int focused = appletMainLoop() && appletGetFocusState() == AppletFocusState_InFocus;
     int sampled = __atomic_load_n( &lab.sampled, __ATOMIC_ACQUIRE );
     enum lab_event event = lab_advance( ms, frames, focused, sampled );
 
@@ -4181,10 +4186,17 @@ int main( int argc, char **argv )
     low_window_available = wine_nx_low_window_probe( log_line_plain );
 #ifdef WINE_NX_DEVICE_LAB
     log_line( "[LAB] begin id=%s game=%s", lab.id, lab.game->name );
-    if (!log_flusher_running || !access( RUN_NEXT, F_OK ) || access( COMPONENTS_DONE, F_OK ) ||
-        access( lab.target, R_OK ) || appletGetAppletType() != AppletType_Application)
+    const char *blocked = NULL;
+    if (!log_flusher_running) blocked = "log-thread";
+    else if (!access( RUN_NEXT, F_OK )) blocked = "pending-queue";
+    else if (access( COMPONENTS_DONE, F_OK )) blocked = "setup";
+    else if (appletGetAppletType() != AppletType_Application) blocked = "application-mode-required";
+    else if (runtime_target_machine( lab.target, &target_machine )) blocked = "invalid-game";
+    else if (target_machine == IMAGE_FILE_MACHINE_AMD64 && runtime_address_space_bits() != 39)
+        blocked = "amd64-needs-39-bit";
+    if (blocked)
     {
-        log_line( "[LAB] abort=preflight check app mode, setup, pending queue, game and log thread" );
+        log_line( "[LAB] abort=%s", blocked );
         stop_log_flusher();
         consoleExit( NULL );
         return 1;
