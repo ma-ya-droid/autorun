@@ -194,7 +194,7 @@ def main():
         return 0
     if args.action == "analyze":
         base, meta = io.load_run(args.id)
-        latest = max(base.glob("read-*/runtime.log"), key=lambda p: p.stat().st_mtime_ns, default=None)
+        latest = max(base.glob("read-*/*.log"), key=lambda p: p.stat().st_mtime_ns, default=None)
         if not latest:
             raise ValueError("No hardware log available")
         return finish(meta, latest.parent, args.codex)

@@ -28,6 +28,8 @@ def read_results(stream, base, meta):
     if stream.readline(80).strip() != b"DONE":
         raise IOError("Unconfirmed transfer")
     print(dest, flush=True)
+    if (dest / "setup.log").exists() and not (dest / "runtime.log").exists():
+        return dest.name  # a failed setup is diagnostic evidence, never game success
     expected = f"v1 {meta['id']} {meta['game']}\n".encode()
     if not (dest / "claimed.txt").is_file() or (dest / "claimed.txt").read_bytes() != expected:
         raise ValueError("The test did not start. Inspect setup.log.")

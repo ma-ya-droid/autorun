@@ -127,6 +127,17 @@ class HardwareTests(unittest.TestCase):
         self.assertEqual(observed["status"], "review")
         self.assertFalse(observed["setup_ok"])
 
+    def test_setup_failure_never_counts_as_gameplay(self):
+        self.dest.mkdir()
+        data = EVENTS.split("[LAB] before")[0].replace(
+            f"{DATA}/Doukutsu.exe", "switch/wine/drive_c/windows/autorun-setup.exe")
+        data += "[EXC] fault 1 code=0xc000001d\n[STALL] no frame drawn for 20 s\n"
+        (self.dest / "setup.log").write_text(data)
+        observed = assess(self.meta, self.dest)
+        self.assertEqual(observed["phase"], "setup")
+        self.assertEqual(observed["exceptions"], ["0xc000001d"])
+        self.assertEqual(observed["status"], "setup_stalled")
+
     def test_wrong_card(self):
         (self.sd / "switch/wine/run-next.txt").touch()
         with self.assertRaises(ValueError):

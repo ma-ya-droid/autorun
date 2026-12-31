@@ -12,6 +12,7 @@ LABELS = {
     "incomplete": "証拠不足または途中終了",
     "failed": "実行失敗",
     "aborted": "実行中止",
+    "setup_stalled": "初期設定が進まず、ゲームは未起動",
     "review": "要確認",
     "observed": "描画・入力・画面変化を記録",
 }
@@ -28,20 +29,24 @@ def assess(meta, dest):
     token, game = meta["id"], meta["game"]
     app, data = locations(token)
     exe, _, (key, x, y) = GAMES[game]
-    log = (dest / "runtime.log").read_text(encoding="utf-8", errors="replace")
+    setup_only = not (dest / "runtime.log").exists()
+    log = (dest / ("setup.log" if setup_only else "runtime.log")).read_text(encoding="utf-8", errors="replace")
     lab = re.findall(r"^\[LAB\] (.*)$", log, re.M)
     build = re.findall(r"^\[BUILD\] \S+ from (.+) \(address space (\d+) bits\)$", log, re.M)
     targets = re.findall(r"^\[TARGET\] (?!starting )(.+)$", log, re.M)
-    expected = f"sdmc:/{data}/{exe}"
+    expected = "sdmc:/switch/wine/drive_c/windows/autorun-setup.exe" if setup_only else f"sdmc:/{data}/{exe}"
     failures = re.findall(r"^.*(?:\[FAIL\]|\[EXIT\] parked after runtime handoff|unhandled (?:exception|page fault)|unimplemented function|"
                           r"err:module:import_dll|\[QUIT\] not all of them stopped).*$", log, re.I | re.M)
-    stalls = len(re.findall(r"^\[STALL\]", log, re.M))
+    stalls = len(re.findall(r"^\[STALL\] no frame", log, re.M))
     result = dict(id=token, game=game, revision=meta["revision"], target=expected,
                   nro_sha256=meta["files"][f"{app}/{NRO}"], exe_sha256=meta["files"][f"{data}/{exe}"],
                   address_bits=int(build[0][1]) if build else None, stalls=stalls,
                   failures=[s[:400] for s in failures[:6]], events=[s[:200] for s in lab[:16]],
                   status="incomplete", issues=[], captures=[])
     issues = result["issues"]
+    result["phase"] = "setup" if setup_only else "game"
+    result["cpu"] = next(iter(re.findall(r"^\[CPU\] (\S+)", log, re.M)), None)
+    result["exceptions"] = re.findall(r"^\[EXC\].*?\bcode=(0x[0-9a-fA-F]+)", log, re.M)[:8]
     metrics = re.findall(r"^\[PROGRESS\] (\d+)s .*?\bframes=(\d+) heap_used_mb=(\d+) heap_free_mb=(\d+)",
                          log, re.M)
     result["progress"] = [dict(seconds=int(t), frames=int(n), heap_used_mb=int(used), heap_free_mb=int(free))
@@ -65,6 +70,10 @@ def assess(meta, dest):
         return result
     if any(s.startswith("abort=") for s in lab):
         result["status"] = "aborted"
+        return result
+    if setup_only:
+        if stalls and not result.get("setup_ok") and result["exceptions"]:
+            result["status"] = "setup_stalled"
         return result
     if not targets or len(lab) != 8:
         return result
@@ -121,6 +130,7 @@ def report(meta, dest):
                        for name, label in [("before", "入力前"), ("after", "入力後")]
                        if name in result["captures"])
     setup_link = '<a href="setup.log">初期設定ログ</a>　' if (dest / "setup.log").is_file() else ""
+    game_link = '<a href="runtime.log">実行ログ</a>　' if (dest / "runtime.log").is_file() else ""
     html = f"""<!doctype html><html lang="ja"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Autorun 実機検証</title>
 <style>body{{max-width:1080px;margin:3em auto;padding:0 1em;font:16px/1.6 system-ui;color:#162d38}}
@@ -128,7 +138,7 @@ section{{display:flex;gap:1em;flex-wrap:wrap}}figure{{flex:1 1 320px;margin:0}}i
 pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef4f4;padding:1em}}</style>
 <h1>実機検証　{escape(meta['name'])}</h1><h2>{LABELS[status]}</h2>
 <p>画面の差にはアニメーションも含まれます。ゲーム内の操作成功、音声、安定性は別途確認してください。</p>
-<section>{pictures}</section><p>{setup_link}<a href="runtime.log">実行ログ</a>　<a href="results.json">JSON</a></p>
+<section>{pictures}</section><p>{setup_link}{game_link}<a href="results.json">JSON</a></p>
 <p>描画回数は複数の内部カウンターの合計です。実際の表示 FPS は別途計測が必要です。</p>
 <pre>{escape(raw)}</pre></html>"""
     (dest / "index.html").write_text(html, encoding="utf-8")
