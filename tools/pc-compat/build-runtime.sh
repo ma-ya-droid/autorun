@@ -32,7 +32,8 @@ if ! git -C "$work" cat-file -e "$commit^{commit}" 2>/dev/null; then
     else
         git.exe bundle create - HEAD > "$bundle"
     fi
-    git -C "$work" fetch -q --no-tags "$bundle" HEAD
+    # The submodules here are exported snapshots, checked against the pins above.
+    git -C "$work" fetch -q --no-recurse-submodules --no-tags "$bundle" HEAD
 fi
 cd "$work"
 git -c advice.detachedHead=false checkout -q --detach "$commit"
