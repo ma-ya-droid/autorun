@@ -116,6 +116,7 @@ def review(dest, result):
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
+    commands.add_parser("list", help="Show the most recent package and hardware result per game")
     for action in ("prepare", "deploy", "collect", "run", "cycle"):
         sub = commands.add_parser(action)
         if action in ("prepare", "run", "cycle"):
@@ -130,6 +131,23 @@ def main():
         if action in ("run", "cycle", "collect"):
             sub.add_argument("--codex", action="store_true", help="Send both captures to Codex CLI for review")
     args = parser.parse_args()
+    if args.action == "list":
+        newest = {}
+        for path in io.ROOT.glob("*/run.json"):
+            base, meta = io.load_run(path.parent.name)
+            game = meta["game"]
+            if game not in newest or newest[game][1]["created"] < meta["created"]:
+                newest[game] = base, meta
+        for game in io.GAMES:
+            if game not in newest:
+                print(game, "not-prepared")
+                continue
+            base, meta = newest[game]
+            last = max(base.glob("read-*/results.json"), key=lambda p: p.stat().st_mtime_ns, default=None)
+            status = json.loads(last.read_text(encoding="utf-8"))["status"] if last else "no-hardware-result"
+            print(game, meta["id"], meta["revision"][:12], status,
+                  last.with_name("index.html") if last else "")
+        return 0
     if args.action == "prepare":
         prepare(args.game)
         return 0
@@ -165,8 +183,10 @@ def main():
     name = "read-" + secrets.token_hex(6)
     dispatch(args, "collect", token, name)
     result = report(meta, base / name)
-    if args.codex:
+    if args.codex and result["captures"] == ["before", "after"]:
         review(base / name, result)
+    elif args.codex:
+        print("Codex review skipped: two valid captures are required.", file=sys.stderr)
     return 0 if result["status"] == "observed" else 1
 
 
