@@ -17,7 +17,7 @@ struct lab_case
 static const struct lab_case lab_cases[] =
 {
     { "cave", "Doukutsu.exe", 14000, 'Z', 0, 0 },
-    { "mines", "mines.exe", 8000, 0, 640, 360 },
+    { "mines", "mines.exe", 8000, 0, 124, 162 },
     { "question", "renpy.exe", 18000, 0, 157, 275 },
 };
 

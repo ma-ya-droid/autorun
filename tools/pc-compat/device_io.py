@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent / "out/device"
 NRO = "autorun-lab.nro"
 GAMES = {
     "cave": ("Doukutsu.exe", "e02cc98f5914ec80abe2b6190cf158b889db08ae3fa3eb8074283495e8ad770b", (90, 0, 0)),
-    "mines": ("mines.exe", "eac20763286674102292ce38fd65c95686072f334e3bc2a91f7dc37212654e0e", (0, 640, 360)),
+    "mines": ("mines.exe", "eac20763286674102292ce38fd65c95686072f334e3bc2a91f7dc37212654e0e", (0, 124, 162)),
     "question": ("renpy.exe", "a3955d914f7bc8c831b192fc6b1e3505b7b1f67407ef45ffe8a61d82eef27572", (0, 157, 275)),
 }
 MIB = 1024 * 1024

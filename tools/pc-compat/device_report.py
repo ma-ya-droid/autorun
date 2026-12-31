@@ -13,6 +13,8 @@ LABELS = {
     "failed": "実行失敗",
     "aborted": "実行中止",
     "setup_stalled": "初期設定が進まず、ゲームは未起動",
+    "setup_failed": "初期設定でエラー、ゲームは未起動",
+    "address_conflict": "アドレス競合で起動失敗",
     "review": "要確認",
     "observed": "描画・入力・画面変化を記録",
 }
@@ -28,7 +30,9 @@ def screen(path):
 def assess(meta, dest):
     token, game = meta["id"], meta["game"]
     app, data = locations(token)
-    exe, _, (key, x, y) = GAMES[game]
+    exe, _, action = GAMES[game]
+    # The first hardware package did not yet record its scenario in run.json.
+    key, x, y = meta.get("action", (0, 640, 360) if game == "mines" else action)
     setup_only = not (dest / "runtime.log").exists()
     log = (dest / ("setup.log" if setup_only else "runtime.log")).read_text(encoding="utf-8", errors="replace")
     lab = re.findall(r"^\[LAB\] (.*)$", log, re.M)
@@ -44,9 +48,12 @@ def assess(meta, dest):
                   failures=[s[:400] for s in failures[:6]], events=[s[:200] for s in lab[:16]],
                   status="incomplete", issues=[], captures=[])
     issues = result["issues"]
+    result["action"] = [key, x, y]
     result["phase"] = "setup" if setup_only else "game"
     result["cpu"] = next(iter(re.findall(r"^\[CPU\] (\S+)", log, re.M)), None)
     result["exceptions"] = re.findall(r"^\[EXC\].*?\bcode=(0x[0-9a-fA-F]+)", log, re.M)[:8]
+    exits = re.findall(r"^\[EXIT\] NtTerminateProcess\(self\) exit_code=(0x[0-9a-fA-F]+)", log, re.M)
+    result["exit_code"] = exits[-1].lower() if exits else None
     metrics = re.findall(r"^\[PROGRESS\] (\d+)s .*?\bframes=(\d+) heap_used_mb=(\d+) heap_free_mb=(\d+)",
                          log, re.M)
     result["progress"] = [dict(seconds=int(t), frames=int(n), heap_used_mb=int(used), heap_free_mb=int(free))
@@ -54,6 +61,8 @@ def assess(meta, dest):
     setup = dest / "setup.log"
     if setup.exists():
         init = setup.read_text(encoding="utf-8", errors="replace")
+        result["registration_errors"] = re.findall(
+            r"^\[AUTORUN SETUP\] register ([^\s:]+\.dll): (?!ok,)(.*)$", init, re.M)
         result["setup_ok"] = (f"[LAB] begin id={token} game={game}" in init and
                               "[SETUP] Windows components set up (version 2, exit code 0x0)" in init and
                               "[FAIL]" not in init)
@@ -72,8 +81,17 @@ def assess(meta, dest):
         result["status"] = "aborted"
         return result
     if setup_only:
-        if stalls and not result.get("setup_ok") and result["exceptions"]:
+        if result["registration_errors"] or (exits and int(exits[-1], 16)):
+            result["status"] = "setup_failed"
+        elif stalls and not result.get("setup_ok") and result["exceptions"]:
             result["status"] = "setup_stalled"
+        return result
+    if exits and int(exits[-1], 16):
+        if int(exits[-1], 16) == 0xc0000018:
+            result["status"] = "address_conflict"
+            issues.append("STATUS_CONFLICTING_ADDRESSES。EXE の固定アドレスと実機のメモリ配置を確認してください")
+        else:
+            result["status"] = "failed"
         return result
     if not targets or len(lab) != 8:
         return result

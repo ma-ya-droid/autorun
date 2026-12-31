@@ -85,10 +85,10 @@ $id = '0123456789abcdef'
 | ID | 作品 | 最初の描画からの待ち時間 | 送る入力 |
 |---|---|---:|---|
 | `cave` | 洞窟物語 x86 | 14 秒 | Z |
-| `mines` | Mines x64 | 8 秒 | 画面中央をクリック |
+| `mines` | Mines x64 | 8 秒 | 左上にある 9 × 9 盤面の中央 (124, 162) をクリック |
 | `question` | The Question x64 | 18 秒 | 画面座標 (157, 275) をクリック |
 
-座標は Switch で未調整です。テスト対象は `games.json` の 3 本の配布版に限定し、既知の EXE のハッシュを確認します。PC 版の `games.local.json` は読みません。
+Mines の座標は実機の初期表示で調整しました。The Question の座標は Switch で未調整です。テスト対象は `games.json` の 3 本の配布版に限定し、既知の EXE のハッシュを確認します。PC 版の `games.local.json` は読みません。
 
 - PC の `out/device/<ID>/run.json` にビルドのコミットと各ファイルのハッシュを保存します。`sd/` は転送元です。`read-*/` に実機のログ、取得できた画像、`results.json`、`index.html`、レビュー時の `codex.txt` が残ります。ゲームファイルや画像は Git に追加しません。
 - SD に作成するのは `switch/autorun-lab-<ID>/` と `switch/wine/drive_c/autorun-lab-<ID>/` です。自動削除は行いません。再テストは新しい ID で行います。

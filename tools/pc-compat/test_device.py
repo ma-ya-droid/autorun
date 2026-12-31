@@ -179,6 +179,17 @@ class HardwareTests(unittest.TestCase):
                 (self.dest / "runtime.log").write_text(EVENTS.replace(old, new))
                 self.assertEqual(assess(self.meta, self.dest)["status"], status)
 
+    def test_ntstatus_and_setup_errors(self):
+        self.simulate()
+        (self.dest / "runtime.log").write_text(EVENTS + "[EXIT] NtTerminateProcess(self) exit_code=0xc0000018\n")
+        self.assertEqual(assess(self.meta, self.dest)["status"], "address_conflict")
+        (self.dest / "runtime.log").unlink()
+        data = EVENTS.split("[LAB] before")[0].replace(
+            f"{DATA}/Doukutsu.exe", "switch/wine/drive_c/windows/autorun-setup.exe")
+        data += "[AUTORUN SETUP] register msdmo.dll: has no DllRegisterServer, error 0x0000007f\n"
+        (self.dest / "setup.log").write_text(data)
+        self.assertEqual(assess(self.meta, self.dest)["status"], "setup_failed")
+
     def test_unusable_images(self):
         self.simulate()
         after = self.dest / "after.jpg"
