@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 BUILD = HERE / "out/build/lab"
 
 
-def prepare(game):
+def prepare(game, *, usb=False):
     app_id = secrets.token_hex(8)
     app, data = io.locations(app_id)
     base = io.ROOT / app_id
@@ -65,6 +65,8 @@ def prepare(game):
     files = {p.relative_to(card).as_posix(): io.sha(p) for p in sorted(card.rglob("*")) if p.is_file()}
     meta = dict(id=app_id, name=config["name"], game=game, revision=revision, arch=machine(folder / exe),
                 created=datetime.now().astimezone().isoformat(), action=io.GAMES[game][2], files=files)
+    if usb:
+        meta["transport"] = "usb"
     (base / "run.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Prepared {game} {meta['arch']} / {app_id} / {revision[:12]}\n{base}\n{app}/{io.NRO}", flush=True)
     return app_id
@@ -122,6 +124,32 @@ def finish(meta, dest, codex):
     return 0 if result["status"] == "observed" else 1
 
 
+def usb_client(*args):
+    python = HERE / "out/usb/venv/Scripts/python.exe"
+    if not python.is_file() or not (HERE / "out/usb/pair.key").is_file():
+        raise ValueError("Run pc.cmd build usb first. Keep the original paired receiver and key together.")
+    if subprocess.run([str(python), "-u", "usb_lab.py", *args]).returncode:
+        raise OSError("USB operation stopped")
+
+
+def usb_run(args):
+    if args.action == "recover":
+        token = args.id
+        flags = ["recover", token]
+    else:
+        # A missing receiver must not leave new, untested packages in 'device list'.
+        usb_client("probe")
+        token = prepare(args.game, usb=True)
+        flags = ["send", token] + (["--box64"] if args.box64 else [])
+    base, meta = io.load_run(token)
+    before = set(base.glob("read-*"))
+    usb_client(*flags)
+    arrived = set(base.glob("read-*")) - before
+    if len(arrived) != 1:
+        raise ValueError("Expected one complete USB result")
+    return finish(meta, arrived.pop(), args.codex)
+
+
 def direct_run(args):
     mode = "recover" if args.action == "recover" else "send"
     token = args.id if mode == "recover" else prepare(args.game)
@@ -150,6 +178,7 @@ def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("list", help="Show the most recent package and hardware result per game")
+    commands.add_parser("usb-status", help="Check the paired USB receiver without starting a game")
     for action in ("prepare", "deploy", "collect", "run", "cycle", "recover", "analyze"):
         sub = commands.add_parser(action)
         if action in ("prepare", "run", "cycle"):
@@ -164,7 +193,9 @@ def main():
                 dest.add_argument("--ftp", help="Explicit LAN IPv4[:port], default 5000")
             if action in ("run", "cycle", "recover"):
                 dest.add_argument("--direct", help="NetLoader only, specify the console IPv4 address")
+                dest.add_argument("--usb", action="store_true", help="Use the paired foreground USB receiver")
             if action in ("run", "cycle"):
+                sub.add_argument("--repeat", type=int, default=1, help="Repeat a USB test 1 to 10 times")
                 setup = sub.add_mutually_exclusive_group()
                 setup.add_argument("--first-install", action="store_true", help="Install to an absent switch/wine only")
                 setup.add_argument("--retry-setup", action="store_true", help="Run the unfinished initial setup")
@@ -172,6 +203,11 @@ def main():
         if action in ("run", "cycle", "collect", "recover", "analyze"):
             sub.add_argument("--codex", action="store_true", help="Send both captures to Codex CLI for review")
     args = parser.parse_args()
+    if args.action == "usb-status":
+        usb_client("probe")
+        return 0
+    if getattr(args, "repeat", 1) != 1 and (not args.usb or not 1 <= args.repeat <= 10):
+        parser.error("--repeat requires --usb and a count from 1 to 10")
     if args.action == "list":
         newest = {}
         for path in io.ROOT.glob("*/run.json"):
@@ -198,17 +234,27 @@ def main():
         if not latest:
             raise ValueError("No hardware log available")
         return finish(meta, latest.parent, args.codex)
-    if getattr(args, "direct", None):
+    if getattr(args, "usb", False):
+        if getattr(args, "first_install", False) or getattr(args, "retry_setup", False):
+            parser.error("USB requires a pre-installed runtime. Setup requires --direct")
+    elif getattr(args, "direct", None):
         if io.endpoint(args.direct)[0] != args.direct:
             parser.error("Specify a single LAN IPv4 without a port")
     elif any(getattr(args, flag, False) for flag in ("first_install", "retry_setup", "box64")):
-        parser.error("Setup and CPU overrides require --direct")
+        parser.error("Setup requires --direct. CPU overrides require --direct or --usb")
     elif args.ftp:
         io.endpoint(args.ftp)
     if args.action == "cycle":
         for stage in (["doctor"], ["compare"], ["build", "lab"]):
             subprocess.run(["bash", "./pc.sh", *stage], check=True)
         args.action = "run"
+    if getattr(args, "usb", False):
+        for index in range(getattr(args, "repeat", 1)):
+            print(f"USB {index+1}/{getattr(args, 'repeat', 1)}", flush=True)
+            status = usb_run(args)
+            if status:
+                return status
+        return 0
     if getattr(args, "direct", None):
         return direct_run(args)
     if args.action == "run":

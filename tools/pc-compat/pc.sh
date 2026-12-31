@@ -17,7 +17,7 @@ case "${1:-all}" in
         test -f ../../horizon-wine/vendor/box64/LICENSE
         test -r ../../horizon-dlls/switch/wine/horizon-dlls/manifest.json
         test -r ../../game-fixes/switch/wine/game-fixes/index.json
-        python3 -m unittest -v test_runner test_device
+        python3 -m unittest -v test_runner test_device test_usb
         python3 run.py scan
         ;;
     device)
@@ -34,6 +34,7 @@ case "${1:-all}" in
         ;;
     build)
         shift
+        if [ "${1:-}" = usb ]; then exec bash build-usb.sh; fi
         bash build-runtime.sh "$@"
         ;;
     baseline)

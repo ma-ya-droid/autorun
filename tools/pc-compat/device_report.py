@@ -27,6 +27,22 @@ def screen(path):
         return image.convert("RGB").resize((320, 180))
 
 
+def mines_tiles(path):
+    """Raised edges in the measured 9x9 board. Ignore the timer and the cursor tip."""
+    with Image.open(path, formats=["JPEG"]) as image:
+        if image.size != (1280, 720):
+            return set()
+        pixels = image.convert("L")
+    def raised(x, y):
+        # Compare the light top/left edges with the dark bottom/right edges.
+        contrasts = []
+        for d in range(-6, 7):
+            contrasts.append(pixels.getpixel((x+d, y-9)) - pixels.getpixel((x+d, y+9)))
+            contrasts.append(pixels.getpixel((x-9, y+d)) - pixels.getpixel((x+9, y+d)))
+        return sum(c > 60 for c in contrasts) >= 18
+    return {(i, j) for i in range(9) for j in range(9) if raised(44+20*i, 82+20*j)}
+
+
 def assess(meta, dest):
     token, game = meta["id"], meta["game"]
     app, data = locations(token)
@@ -133,7 +149,19 @@ def assess(meta, dest):
         diff = ImageChops.difference(*pictures).convert("L")
         ratio = sum(diff.histogram()[16:]) / (diff.width * diff.height)
         result["changed_percent"] = round(100 * ratio, 2)
-        if ratio < .002:
+        if game == "mines" and meta.get("transport") == "usb" and (x, y) == (124, 162):
+            before_tiles = mines_tiles(dest / "before.jpg")
+            after_tiles = mines_tiles(dest / "after.jpg")
+            lost = before_tiles - after_tiles
+            near_center = {(i, j) for i, j in lost if abs(i-4) <= 1 and abs(j-4) <= 1}
+            # A lone cursor or a disappearing window is insufficient for unattended repeats.
+            changed = (len(before_tiles) >= 75 and len(after_tiles) >= 5 and
+                       (4, 4) in lost and len(near_center) >= 2)
+            result["mines_board"] = dict(raised_before=len(before_tiles), raised_after=len(after_tiles),
+                                         center_and_neighbor_changed=changed)
+            if not changed:
+                issues.append("Mines の中央と隣接マスの変化を確認できません")
+        elif ratio < .002:
             issues.append("入力前後の変化が小さすぎます")
     result["status"] = "review" if issues else "observed"
     return result
@@ -149,12 +177,14 @@ def report(meta, dest):
                        if name in result["captures"])
     setup_link = '<a href="setup.log">初期設定ログ</a>　' if (dest / "setup.log").is_file() else ""
     game_link = '<a href="runtime.log">実行ログ</a>　' if (dest / "runtime.log").is_file() else ""
+    details = "".join(f"<li>{escape(issue)}</li>" for issue in result["issues"])
     html = f"""<!doctype html><html lang="ja"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width"><title>Autorun 実機検証</title>
 <style>body{{max-width:1080px;margin:3em auto;padding:0 1em;font:16px/1.6 system-ui;color:#162d38}}
 section{{display:flex;gap:1em;flex-wrap:wrap}}figure{{flex:1 1 320px;margin:0}}img{{width:100%}}
 pre{{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef4f4;padding:1em}}</style>
 <h1>実機検証　{escape(meta['name'])}</h1><h2>{LABELS[status]}</h2>
+<ul>{details}</ul>
 <p>画面の差にはアニメーションも含まれます。ゲーム内の操作成功、音声、安定性は別途確認してください。</p>
 <section>{pictures}</section><p>{setup_link}{game_link}<a href="results.json">JSON</a></p>
 <p>描画回数は複数の内部カウンターの合計です。実際の表示 FPS は別途計測が必要です。</p>

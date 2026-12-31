@@ -34,6 +34,9 @@ Windows ではクローンのルートで PowerShell を開き、次を実行し
 | `codex` | 比較が失敗した場合だけ Codex CLI に原因調査と修正を依頼し、再テスト |
 | `build` | 現在のコミットから Switch 用ランタイムを作成。成果物は `out/build/wine-nx-runtime.nro` |
 | `build lab` | 自動検証用の NRO を `out/build/lab/` に作成 |
+| `build usb` | Windows 用の仮想環境と、この PC 用の USB 受信アプリを `out/usb/` に作成 |
+| `device usb-status` | 専用受信アプリとの往復通信を確認。ゲームは起動しません |
+| `device run mines --usb --box64 --repeat 2` | [USB での連続テスト](DEVICE.md)。途中で失敗または要確認になった場合は停止 |
 | `device --help` | 実機用の準備、転送、回収と一括実行のコマンドを表示 |
 | `device probe <IP>` | hbmenu NetLoader からの実機診断。詳細は [実機テスト手順](DEVICE.md) |
 | `novel` | PC の隔離コンテナ内で The Question の日本語表示、本文送り 10 回、選択肢、クイックセーブとロードを検証 |
