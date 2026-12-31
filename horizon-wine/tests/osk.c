@@ -15,19 +15,34 @@ static void *font_data;
 
 int wine_nx_osk_font( const void **data, size_t *size )
 {
-    FILE *file = fopen( font_path, "rb" );
+    static size_t font_size;
+    FILE *file;
     long length;
 
+    /* SDL_ttf keeps references to the same font bytes at several sizes. */
+    if (font_data)
+    {
+        *data = font_data;
+        *size = font_size;
+        return 1;
+    }
+    file = fopen( font_path, "rb" );
     if (!file) return 0;
     fseek( file, 0, SEEK_END );
     length = ftell( file );
     fseek( file, 0, SEEK_SET );
-    font_data = malloc( length );
-    if (fread( font_data, 1, length, file ) != (size_t)length) length = 0;
+    if (length <= 0 || !(font_data = malloc( length )) ||
+        fread( font_data, 1, length, file ) != (size_t)length)
+    {
+        free( font_data );
+        font_data = NULL;
+        fclose( file );
+        return 0;
+    }
     fclose( file );
     *data = font_data;
-    *size = length;
-    return length > 0;
+    *size = font_size = length;
+    return 1;
 }
 
 #define MS 1000000ull

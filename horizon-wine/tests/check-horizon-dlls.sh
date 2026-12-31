@@ -4,6 +4,8 @@
 # brought up from nothing, stopped and resumed, damaged and verified, updated
 # when the repository changes and drops files, and refusing a bad download.
 set -eu
+crypto_lib=
+if [ "$(uname -s)" = Linux ]; then crypto_lib=-lcrypto; fi
 root="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 horizon_wine="$root/horizon-wine"
 repo="$root/horizon-dlls"
@@ -14,7 +16,7 @@ trap 'rm -rf "$build"' EXIT HUP INT TERM
 python3 "$horizon_wine/tools/runtime_features.py" > "$build/features.txt"
 clang -std=gnu11 -Wall -Wextra -Werror -Wno-deprecated-declarations -O1 -g \
     -fsanitize=address,undefined -fno-omit-frame-pointer -I "$horizon_wine/source" \
-    -I/opt/homebrew/include "$horizon_wine/tests/horizon_dlls.c" "$horizon_wine/source/horizon_dlls.c" -L/opt/homebrew/lib -lzstd -lz \
+    -I/opt/homebrew/include "$horizon_wine/tests/horizon_dlls.c" "$horizon_wine/source/horizon_dlls.c" -L/opt/homebrew/lib -lzstd -lz $crypto_lib \
     -o "$build/horizon_dlls"
 
 # Three states of the repository: a part of it (1), then with d3d9.dll changed

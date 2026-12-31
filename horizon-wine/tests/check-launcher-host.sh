@@ -5,7 +5,15 @@
 # returned. Screenshots go to $LAUNCHER_SHOTS when it is set.
 # Needs Homebrew's sdl2 (sdl2-compat), sdl3, sdl2_ttf and libpng.
 set -eu
+crypto_lib=
+if [ "$(uname -s)" = Linux ]; then
+    crypto_lib=-lcrypto
+    : "${LAUNCHER_FONT:=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf}"
+fi
 export SDL_AUDIODRIVER=dummy
+# The default renderer needs DXVK. Use the host's installed-version fixture
+# for the offline launcher runs unless a specific catalog state was requested.
+export LAUNCHER_TEST_GRAPHICS="${LAUNCHER_TEST_GRAPHICS:-installed}"
 # Homebrew's SDL2 is sdl2-compat, which opens SDL3 by name: somewhere the
 # loader looks without being told, which /opt/homebrew/lib is not.
 [ -d /opt/homebrew/lib ] && export DYLD_FALLBACK_LIBRARY_PATH="/opt/homebrew/lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
@@ -33,7 +41,7 @@ clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
     -I "$horizon_wine/source" -I "$horizon_wine/tests" -I/opt/homebrew/include \
     "-DGAME_FIXES_INDEX_PATH=\"$root/game-fixes/switch/wine/game-fixes/index.json\"" \
     "$horizon_wine/tests/game_settings.c" "$horizon_wine/source/game_fixes.c" "$horizon_wine/source/horizon_dlls.c" \
-    -L/opt/homebrew/lib -lzstd -lz -o "$build/game_settings"
+    -DOPENSSL_SUPPRESS_DEPRECATED -L/opt/homebrew/lib -lzstd -lz $crypto_lib -o "$build/game_settings"
 "$build/game_settings"
 clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
     "$horizon_wine/tests/launcher_svg.c" "$horizon_wine/source/launcher_svg.c" -o "$build/launcher_svg"
@@ -49,6 +57,9 @@ npdm=""
 for dir in build-switch-wow64-mesa-switch build-switch-amd64; do
     [ -f "$horizon_wine/$dir/hbl-main.npdm" ] && { npdm="$horizon_wine/$dir/hbl-main.npdm"; break; }
 done
+if [ -z "$npdm" ] && [ -n "${WINE_NX_BUILD_DIR:-}" ] && [ -f "$WINE_NX_BUILD_DIR/hbl-main.npdm" ]; then
+    npdm="$WINE_NX_BUILD_DIR/hbl-main.npdm"
+fi
 if [ -n "$npdm" ]; then
     mkdir -p "$build/switch-shim" "$build/ncas"
     cp "$horizon_wine/tests/switch_shim.h" "$build/switch-shim/switch.h"

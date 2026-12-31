@@ -6,6 +6,8 @@
 # games told by their version resource, link time and size, settings profiles and launch arguments,
 # and a fix this build cannot apply whole left out.
 set -eu
+crypto_lib=
+if [ "$(uname -s)" = Linux ]; then crypto_lib=-lcrypto; fi
 root="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 horizon_wine="$root/horizon-wine"
 repo="$root/game-fixes/switch/wine/game-fixes"
@@ -16,7 +18,7 @@ trap 'rm -rf "$build"' EXIT HUP INT TERM
 clang -std=gnu11 -Wall -Wextra -Werror -Wno-deprecated-declarations -O1 -g \
     -fsanitize=address,undefined -fno-omit-frame-pointer -I "$horizon_wine/source" \
     -I/opt/homebrew/include "$horizon_wine/tests/game_fixes.c" "$horizon_wine/source/game_fixes.c" \
-    "$horizon_wine/source/horizon_dlls.c" "$horizon_wine/source/game_settings.c" -L/opt/homebrew/lib -lzstd -lz -o "$build/game_fixes"
+    "$horizon_wine/source/horizon_dlls.c" "$horizon_wine/source/game_settings.c" -L/opt/homebrew/lib -lzstd -lz $crypto_lib -o "$build/game_fixes"
 mkdir -p "$build/card/sdmc:/switch/wine" "$build/served"
 # Wine's own programs stand in for a game: regedit.exe has a version resource,
 # notepad.exe none.
@@ -31,7 +33,7 @@ for test in game_settings kingdom_hearts tomb_raider; do
     clang -std=gnu11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
         -I "$horizon_wine/source" -I "$horizon_wine/tests" -I/opt/homebrew/include \
         "-DGAME_FIXES_INDEX_PATH=\"$repo/index.json\"" "$horizon_wine/tests/$test.c" \
-        "$horizon_wine/source/game_fixes.c" "$horizon_wine/source/horizon_dlls.c" -L/opt/homebrew/lib -lzstd -lz \
-        -o "$build/$test"
+        "$horizon_wine/source/game_fixes.c" "$horizon_wine/source/horizon_dlls.c" -L/opt/homebrew/lib -lzstd -lz $crypto_lib \
+        -DOPENSSL_SUPPRESS_DEPRECATED -o "$build/$test"
     (cd "$build" && "./$test")
 done

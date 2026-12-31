@@ -1,0 +1,5 @@
+[
+  {"id":"cave", "name":"洞窟物語 1.0.0.6", "folder":"cave/doukutsu", "exe":"Doukutsu.exe", "seconds":14, "keys":["z"], "title":"洞窟物語"},
+  {"id":"mines", "name":"Mines", "folder":"mines", "exe":"mines.exe", "seconds":8, "click":[120,150], "title":"Mines", "expect_change":true},
+  {"id":"question", "name":"The Question", "folder":"renpy-8.6.2-sdk", "exe":"renpy.exe", "args":["the_question"], "windows":"win10", "start":true, "seconds":18, "click":[157,275], "title":"The Question", "expect_change":true}
+]
