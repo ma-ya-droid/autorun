@@ -284,6 +284,11 @@ static int log_flusher_quit;
 static pthread_t log_flusher_thread;
 static int runtime_profile;
 
+#ifdef WINE_NX_DEVICE_LAB
+#include "device_lab.h"
+static void lab_tick( void );
+#endif
+
 static void *log_flusher( void *arg )
 {
     unsigned int ticks = 0;
@@ -315,6 +320,9 @@ static void *log_flusher( void *arg )
         pthread_mutex_lock( &log_mutex );
         fflush( log_file );
         pthread_mutex_unlock( &log_mutex );
+#ifdef WINE_NX_DEVICE_LAB
+        if (__atomic_load_n( &lab.running, __ATOMIC_ACQUIRE )) lab_tick();
+#endif
         /* Writes held back from the card, the log's own among them: they
          * reach it as soon as they did when every write went straight out. */
         wine_nx_sd_cache_flush();
@@ -1036,6 +1044,22 @@ int wine_nx_pointer_poll( int *x, int *y, unsigned int *buttons )
                                               down * GYRO_AIM_POINTER_SPEED, elapsed );
         }
     }
+#ifdef WINE_NX_DEVICE_LAB
+    if (__atomic_load_n( &lab.running, __ATOMIC_ACQUIRE ))
+    {
+        int down = __atomic_load_n( &lab.pressed, __ATOMIC_ACQUIRE ) &&
+                   appletGetFocusState() == AppletFocusState_InFocus;
+        if (down && lab.game->key)
+            output.keys[lab.game->key / 64] |= 1ull << (lab.game->key % 64);
+        else if (down)
+        {
+            pointer_cursor_place( &wine_nx_pointer, lab.game->x, lab.game->y );
+            moved = wine_nx_pointer_placed = 1;
+            output.buttons |= WINE_NX_POINTER_LEFT;
+        }
+        __atomic_store_n( &lab.sampled, down, __ATOMIC_RELEASE );
+    }
+#endif
     input_key_edges_update( &runtime_key_edges, output.keys );
     memcpy( runtime_key_repeat, output.repeat, sizeof(runtime_key_repeat) );
     if (output.wheels && (output.wheels != last_wheels || now >= wheel_next))
@@ -3811,12 +3835,16 @@ static int return_to_launcher( void )
     }
     /* A program waiting in run-next.txt (after the components setup) is started
      * by the runtime started again, whether or not the launcher would be. */
+#ifdef WINE_NX_DEVICE_LAB
+    log_line( "[LAB] closed id=%s lent=%d", lab.id, still_lent );
+#else
     if (!still_lent && (runtime_reopen_launcher || !access( WINE_NX_RUNTIME_ROOT "/run-next.txt", F_OK )) &&
         envHasNextLoad() && own_nro[0] && R_SUCCEEDED( envSetNextLoad( own_nro, own_nro ) ))
     {
         log_step( "starting this program again for the launcher" );
         return 0;
     }
+#endif
     __nx_applet_exit_mode = 1;
     log_step( "closing this program; the console goes back to the menu" );
     return 0;
@@ -3984,6 +4012,76 @@ static void runtime_boost_thread_limit(void)
     pmshellExit();
 }
 
+#ifdef WINE_NX_DEVICE_LAB
+static void lab_capture( const char *name )
+{
+    const size_t capacity = 1024 * 1024;
+    char path[128];
+    u64 bytes = 0;
+    Result rc;
+    FILE *file;
+    int saved = 0;
+    void *jpeg = memalign( 0x1000, capacity );
+
+    if (!jpeg) { log_line( "[LAB] capture=%s no-memory", name ); return; }
+    rc = capsscInitialize();
+    if (R_SUCCEEDED( rc ))
+    {
+        rc = capsscCaptureJpegScreenShot( &bytes, jpeg, capacity, ViLayerStack_ApplicationForDebug, 1000000000LL );
+        capsscExit();
+    }
+    snprintf( path, sizeof(path), "%s/%s.jpg", lab.dir, name );
+    if (R_SUCCEEDED( rc ) && bytes && bytes <= capacity &&
+        appletGetFocusState() == AppletFocusState_InFocus && (file = fopen( path, "wb" )))
+    {
+        saved = fwrite( jpeg, 1, bytes, file ) == bytes;
+        if (fclose( file )) saved = 0;
+    }
+    free( jpeg );
+    log_line( "[LAB] capture=%s rc=%08x saved=%d", name, rc, saved );
+}
+
+static void lab_tick( void )
+{
+    extern unsigned int wine_nx_gl_swaps __attribute__((weak));
+    extern unsigned int wine_nx_vk_presents __attribute__((weak));
+    unsigned int frames = __atomic_load_n( &wine_nx_fb_frames, __ATOMIC_RELAXED ) +
+                          (&wine_nx_gl_swaps ? __atomic_load_n( &wine_nx_gl_swaps, __ATOMIC_RELAXED ) : 0) +
+                          wine_nx_compositor_frames_fast() +
+                          (&wine_nx_vk_presents ? __atomic_load_n( &wine_nx_vk_presents, __ATOMIC_RELAXED ) : 0);
+    uint64_t ms = armTicksToNs( armGetSystemTick() - lab.start ) / 1000000;
+    int focused = appletGetFocusState() == AppletFocusState_InFocus;
+    int sampled = __atomic_load_n( &lab.sampled, __ATOMIC_ACQUIRE );
+    enum lab_event event = lab_advance( ms, frames, focused, sampled );
+
+    switch (event)
+    {
+    case LAB_WAIT:
+        return;
+    case LAB_DOWN:
+        log_line( "[LAB] before frames=%u ms=%llu", frames, (unsigned long long)ms );
+        lab_capture( "before" );
+        __atomic_store_n( &lab.pressed, 1, __ATOMIC_RELEASE );
+        return;
+    case LAB_UP:
+        __atomic_store_n( &lab.pressed, 0, __ATOMIC_RELEASE );
+        log_line( "[LAB] sampled key=%d x=%d y=%d", lab.game->key, lab.game->x, lab.game->y );
+        return;
+    case LAB_FINISH:
+        log_line( "[LAB] after frames=%u ms=%llu", frames, (unsigned long long)ms );
+        lab_capture( "after" );
+        break;
+    default:
+        log_line( "[LAB] abort=%s frames=%u", event == LAB_TIMEOUT ? "timeout" : "focus", frames );
+        break;
+    }
+    __atomic_store_n( &lab.pressed, 0, __ATOMIC_RELEASE );
+    __atomic_store_n( &lab.running, 0, __ATOMIC_RELEASE );
+    log_line( "[LAB] end id=%s completed=%d", lab.id, event == LAB_FINISH );
+    wine_nx_request_quit( "device lab" );
+}
+#endif
+
 int main( int argc, char **argv )
 {
     char target[512] = DEFAULT_TARGET;
@@ -4019,6 +4117,16 @@ int main( int argc, char **argv )
     /* One empty frame, so the screen is this program's and blank from the start
      * rather than whatever was on it before. */
     consoleUpdate( NULL );
+#ifdef WINE_NX_DEVICE_LAB
+    if (!(log_file = lab_claim( own_nro )))
+    {
+        puts( "Autorun Lab: missing or already used test request." );
+        consoleUpdate( NULL );
+        svcSleepThread( 2000000000LL );
+        consoleExit( NULL );
+        return 1;
+    }
+#endif
     mkdir( "sdmc:/switch", 0777 );
     mkdir( RUNTIME_DIR, 0777 );
     mkdir( WINE_DRIVE_C, 0777 );
@@ -4050,7 +4158,9 @@ int main( int argc, char **argv )
     mkdir( WINE_USER_DIR "/Saved Games", 0777 );
     mkdir( WINE_USER_DIR "/Videos", 0777 );
     mkdir( RUNTIME_LOGS, 0777 );
+#ifndef WINE_NX_DEVICE_LAB
     log_file = fopen( RUNTIME_LOGS "/autorun_runtime.log", "w" );
+#endif
     if (log_file)
     {
         setvbuf( log_file, log_file_buffer, _IOFBF, sizeof(log_file_buffer) );
@@ -4069,6 +4179,17 @@ int main( int argc, char **argv )
               runtime_address_space_bits() );
     log_line( "[LOWVA] forwarder title %016llx", runtime_title_id() );
     low_window_available = wine_nx_low_window_probe( log_line_plain );
+#ifdef WINE_NX_DEVICE_LAB
+    log_line( "[LAB] begin id=%s game=%s", lab.id, lab.game->name );
+    if (!log_flusher_running || !access( RUN_NEXT, F_OK ) || access( COMPONENTS_DONE, F_OK ) ||
+        access( lab.target, R_OK ) || appletGetAppletType() != AppletType_Application)
+    {
+        log_line( "[LAB] abort=preflight check app mode, setup, pending queue, game and log thread" );
+        stop_log_flusher();
+        consoleExit( NULL );
+        return 1;
+    }
+#else
     {
         int recovered = autorun_install_recover( RUNTIME_DIR, strstr( own_nro, "/updates/previous.nro" ) != NULL );
         if (recovered < 0)
@@ -4098,6 +4219,7 @@ int main( int argc, char **argv )
             return 0;
         }
     }
+#endif
     /* The launcher can access SteamGridDB before a game is selected. */
     log_memory_map( "start-up" );
     log_line( "[MAP] start-up: %d regions the loader already had lent", loader_lent_count );
@@ -4171,6 +4293,11 @@ int main( int argc, char **argv )
      * built in: the launcher's settings screen and the start of a game both
      * find them through game_settings_find. */
     game_fixes_install_profiles( RUNTIME_DIR );
+#ifdef WINE_NX_DEVICE_LAB
+    forwarded_game = 0;
+    resumed_program = 1;
+    snprintf( target, sizeof(target), "%s", lab.target );
+#else
     forwarded_game = runtime_forwarded_game( target, sizeof(target) );
     if (forwarded_game < 0) launch_error = "This shortcut no longer matches a game in the library. Create it again from the game's Library settings.";
     else if (forwarded_game > 0 && access( target, R_OK ))
@@ -4183,6 +4310,7 @@ int main( int argc, char **argv )
         autorun = resumed_program = 1;
         log_line( "[SETUP] resuming %s", target );
     }
+#endif
     /* A program started without the launcher -- from its forwarder, resumed
      * after the components setup, or named on the command line -- needs the
      * card's Windows DLLs as much as one chosen there. Without them, or with
@@ -4198,6 +4326,12 @@ int main( int argc, char **argv )
                                  why, sizeof(why) ))
         {
             log_line( "[DLLS] %s The launcher offers them.", why );
+#ifdef WINE_NX_DEVICE_LAB
+            log_line( "[LAB] abort=dlls" );
+            consoleExit( NULL );
+            leave_cleanly();
+            return 1;
+#endif
             launch_error = "Games need Autorun's Windows DLLs. Download them in Settings > System > Windows DLLs.";
             forwarded_game = -1;
             resumed_program = autorun = 0;
@@ -4331,7 +4465,9 @@ int main( int argc, char **argv )
         autorun = 1;
     }
 
+#ifndef WINE_NX_DEVICE_LAB
     run_components_first( target, sizeof(target) );
+#endif
     snprintf( runtime_program, sizeof(runtime_program), "%s", target );
 
     /* From here a thread may be asked to end; this one comes back here. */
@@ -4470,7 +4606,9 @@ int main( int argc, char **argv )
     }
 
     horizon_server_profile_enabled = runtime_profile;
+#ifndef WINE_NX_DEVICE_LAB
     open_game_log( target );
+#endif
     log_line( "wine-nx-runtime: generic Wine ntdll PE loader path" );
     log_line( "[BUILD] %s", WINE_NX_RUNTIME_BUILD );
     runtime_boost_thread_limit();
@@ -4486,6 +4624,11 @@ int main( int argc, char **argv )
     log_line( "[INIT] profiler %s (profile.txt)", runtime_profile ? "on" : "off" );
     log_line( "[INIT] windows shown by %s", wine_nx_compositor_mode ? "the OpenGL compositor" : "the framebuffer" );
     log_line( "[TARGET] %s", target );
+#ifdef WINE_NX_DEVICE_LAB
+    if (strcmp( target, lab.target )) return return_to_launcher();
+    lab.start = armGetSystemTick();
+    __atomic_store_n( &lab.running, 1, __ATOMIC_RELEASE );
+#endif
 
     status = runtime_target_machine( target, &target_machine );
     if (status || (status = horizon_set_process_machine( target_machine )))

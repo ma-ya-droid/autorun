@@ -866,6 +866,11 @@ foreach(symbol _sbrk_r _free_r _malloc_usable_size_r _mallinfo_r _memalign_r _re
     target_link_options(wine-nx-runtime PRIVATE "-Wl,--wrap=${symbol}")
 endforeach()
 
+option(WINE_NX_DEVICE_LAB "Build a one-shot hardware compatibility test runner" OFF)
+if(WINE_NX_DEVICE_LAB)
+    set_property(SOURCE source/runtime.c APPEND PROPERTY COMPILE_DEFINITIONS WINE_NX_DEVICE_LAB)
+endif()
+
 option(WINE_NX_SWAP_POC "Build experimental SD-backed guest memory paging" OFF)
 if(WINE_NX_SWAP_POC)
     if(NOT WINE_NX_FEX)

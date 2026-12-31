@@ -4,6 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 work="$HOME/autorun-build"
 out="$PWD/tools/pc-compat/out/build"
+export WINE_NX_DEVICE_LAB=OFF
+case "${1:-}" in
+    lab) out="$out/lab"; export WINE_NX_DEVICE_LAB=ON ;;
+    "") ;;
+    *) echo 'Usage: build [lab]' >&2; exit 2 ;;
+esac
 if [ ! -d "$work/.git" ] || [ ! -x "$HOME/.cache/autorun/llvm-mingw/bin/llvm-readobj" ]; then
     echo 'The native AutorunDev build cache is missing. See README.md.' >&2
     exit 2
